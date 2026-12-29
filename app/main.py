@@ -166,3 +166,15 @@ def list_parcels(
         offset=offset,
     )
     return [parcel_to_dict(parcel, include_events=False) for parcel in parcels]
+
+
+@app.get("/api/track/{tracking_code}", response_model=ParcelOut, tags=["tracking"])
+def track_parcel(tracking_code: str, db: Session = Depends(get_db)) -> dict:
+    """Public tracking: no login, the code itself is the key."""
+    try:
+        parcel = find_parcel(db, tracking_code)
+    except InvalidTrackingCode as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ParcelNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return parcel_to_dict(parcel)
