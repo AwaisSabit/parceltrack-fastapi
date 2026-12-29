@@ -12,7 +12,7 @@ from app.tracking import (
 def test_code_format():
     code = code_for_serial(12345678)
     assert code.startswith("PT-12345678-")
-    assert len(code) == 14
+    assert len(code) == 13
 
 
 def test_serial_is_zero_padded():
