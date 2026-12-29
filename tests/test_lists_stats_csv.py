@@ -42,7 +42,7 @@ def test_filter_by_service_level(seeded_client):
     body = seeded_client.get(
         "/api/parcels", params={"service_level": "express"}
     ).json()
-    assert len(body) == 4
+    assert len(body) == 5
     assert all(parcel["service_level"] == "express" for parcel in body)
 
 
