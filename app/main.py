@@ -1,0 +1,95 @@
+"""ParcelTrack API: public tracking plus staff booking and scanning."""
+
+import csv
+import io
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.responses import HTMLResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .auth import require_api_key
+from .database import get_db, init_db
+from .models import Hub
+from .schemas import EventIn, HubIn, HubOut, ParcelIn, ParcelOut
+from .services import (
+    HubNotFound,
+    InvalidTrackingCode,
+    InvalidTransition,
+    ParcelNotFound,
+    add_event,
+    create_parcel,
+    find_parcel,
+    headline_stats,
+    parcel_to_dict,
+    search_parcels,
+)
+
+FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<rect width="64" height="64" rx="12" fill="#0f766e"/>'
+    '<path d="M14 24 32 14l18 10v20L32 54 14 44z" fill="#f59e0b"/>'
+    '<path d="M14 24l18 10 18-10M32 34v20" stroke="#78350f" stroke-width="3" fill="none"/>'
+    "</svg>"
+)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(
+    title="ParcelTrack",
+    description="Generic parcel tracking API with public tracking by code.",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok", "service": "parceltrack"}
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    return Response(content=FAVICON_SVG, media_type="image/svg+xml")
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def root(db: Session = Depends(get_db)) -> str:
+    stats = headline_stats(db)
+    cards = [
+        ("Total parcels", stats["total"]),
+        ("In transit", stats["in_transit"]),
+        ("Out for delivery", stats["out_for_delivery"]),
+        ("Delivered", stats["delivered"]),
+        ("Delayed", stats["delayed"]),
+    ]
+    card_html = "".join(
+        f'<div class="card"><span>{value}</span><small>{label}</small></div>'
+        for label, value in cards
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>ParcelTrack</title><link rel="icon" href="/favicon.ico">
+<style>
+body{{font-family:system-ui,sans-serif;margin:2rem auto;max-width:760px;padding:0 1rem;color:#134e4a}}
+.cards{{display:flex;flex-wrap:wrap;gap:.75rem}}
+.card{{background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:1rem 1.25rem;min-width:120px}}
+.card span{{display:block;font-size:1.8rem;font-weight:700}}
+a{{color:#0f766e}}
+</style></head><body>
+<h1>ParcelTrack</h1>
+<p>A generic parcel tracking API. Customers track a parcel with its code;
+staff book parcels and record scans with an API key.</p>
+<div class="cards">{card_html}</div>
+<p>{stats["hubs"]} hubs in the network. Counts above cover every parcel
+currently in the system; delayed means past the delivery estimate and not
+yet delivered or returned.</p>
+<p>Try the <a href="/docs">API documentation</a> or track a parcel at
+<code>/api/track/PT-XXXXXXXX-C</code>.</p>
+</body></html>"""
