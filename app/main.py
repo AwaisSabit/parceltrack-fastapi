@@ -202,3 +202,43 @@ def record_scan(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     db.refresh(parcel)
     return parcel_to_dict(parcel)
+
+
+@app.get("/api/stats", tags=["parcels"])
+def stats(db: Session = Depends(get_db)) -> dict:
+    return headline_stats(db)
+
+
+@app.get("/api/export/parcels.csv", tags=["parcels"])
+def export_parcels_csv(db: Session = Depends(get_db)) -> Response:
+    parcels = search_parcels(db, limit=1000)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "tracking_code", "sender_name", "receiver_name", "origin_city",
+            "destination_city", "current_city", "weight_kg", "service_level",
+            "status", "delivery_charge_pkr", "estimated_delivery_at",
+            "is_delayed", "created_at",
+        ]
+    )
+    for parcel in parcels:
+        data = parcel_to_dict(parcel, include_events=False)
+        writer.writerow(
+            [
+                data["tracking_code"], data["sender_name"], data["receiver_name"],
+                data["origin_city"], data["destination_city"],
+                data["current_city"] or "", data["weight_kg"],
+                data["service_level"], data["status"],
+                data["delivery_charge_pkr"],
+                data["estimated_delivery_at"].isoformat()
+                if data["estimated_delivery_at"] else "",
+                str(data["is_delayed"]).lower(),
+                data["created_at"].isoformat(),
+            ]
+        )
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=parcels.csv"},
+    )
