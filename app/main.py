@@ -178,3 +178,27 @@ def track_parcel(tracking_code: str, db: Session = Depends(get_db)) -> dict:
     except ParcelNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return parcel_to_dict(parcel)
+
+
+@app.post(
+    "/api/parcels/{tracking_code}/events",
+    response_model=ParcelOut,
+    tags=["parcels"],
+    dependencies=[Depends(require_api_key)],
+)
+def record_scan(
+    tracking_code: str, payload: EventIn, db: Session = Depends(get_db)
+) -> dict:
+    try:
+        parcel = find_parcel(db, tracking_code)
+        add_event(db, parcel, payload.status, payload.hub_code, payload.note)
+    except InvalidTrackingCode as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ParcelNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except HubNotFound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except InvalidTransition as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.refresh(parcel)
+    return parcel_to_dict(parcel)
