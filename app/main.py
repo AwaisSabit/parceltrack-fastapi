@@ -127,3 +127,42 @@ def create_hub(payload: HubIn, db: Session = Depends(get_db)) -> dict:
     db.commit()
     db.refresh(hub)
     return _hub_out(hub)
+
+
+@app.post(
+    "/api/parcels",
+    response_model=ParcelOut,
+    status_code=201,
+    tags=["parcels"],
+    dependencies=[Depends(require_api_key)],
+)
+def book_parcel(payload: ParcelIn, db: Session = Depends(get_db)) -> dict:
+    try:
+        parcel = create_parcel(db, payload)
+    except HubNotFound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return parcel_to_dict(parcel)
+
+
+@app.get("/api/parcels", response_model=list[ParcelOut], tags=["parcels"])
+def list_parcels(
+    status: str | None = None,
+    hub_code: str | None = None,
+    service_level: str | None = None,
+    delayed: bool | None = None,
+    q: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    parcels = search_parcels(
+        db,
+        status=status,
+        hub_code=hub_code,
+        service_level=service_level,
+        delayed=delayed,
+        query=q,
+        limit=limit,
+        offset=offset,
+    )
+    return [parcel_to_dict(parcel, include_events=False) for parcel in parcels]
