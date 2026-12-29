@@ -93,3 +93,37 @@ yet delivered or returned.</p>
 <p>Try the <a href="/docs">API documentation</a> or track a parcel at
 <code>/api/track/PT-XXXXXXXX-C</code>.</p>
 </body></html>"""
+
+
+def _hub_out(hub: Hub) -> dict:
+    return {
+        "id": hub.id,
+        "code": hub.code,
+        "name": hub.name,
+        "city": hub.city,
+        "address": hub.address,
+    }
+
+
+@app.get("/api/hubs", response_model=list[HubOut], tags=["hubs"])
+def list_hubs(db: Session = Depends(get_db)) -> list[dict]:
+    hubs = db.scalars(select(Hub).order_by(Hub.city)).all()
+    return [_hub_out(hub) for hub in hubs]
+
+
+@app.post(
+    "/api/hubs",
+    response_model=HubOut,
+    status_code=201,
+    tags=["hubs"],
+    dependencies=[Depends(require_api_key)],
+)
+def create_hub(payload: HubIn, db: Session = Depends(get_db)) -> dict:
+    code = payload.code.strip().upper()
+    if db.scalar(select(Hub).where(Hub.code == code)) is not None:
+        raise HTTPException(status_code=409, detail=f"hub code {code} already exists")
+    hub = Hub(code=code, name=payload.name, city=payload.city, address=payload.address)
+    db.add(hub)
+    db.commit()
+    db.refresh(hub)
+    return _hub_out(hub)
